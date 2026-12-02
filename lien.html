@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06070b">
+<meta name="robots" content="noindex">
+<title>Liaison BNP</title>
+<style>
+:root{--bg:#06070b;--card:rgba(22,24,36,.75);--text:#f4f5fa;--muted:#8d91a8;--line:rgba(255,255,255,.1);--accent:#7c5cff;--accent2:#22d3ee;--neg:#fb7185;color-scheme:dark}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(circle at 10% 0%,rgba(110,70,255,.45),transparent 55%),radial-gradient(circle at 100% 40%,rgba(14,165,233,.3),transparent 50%),var(--bg);
+  padding:calc(24px + env(safe-area-inset-top)) 16px 32px}
+main{max-width:520px;margin:0 auto}
+h1{font-size:28px;letter-spacing:-.02em;margin:8px 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px;margin-bottom:14px;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.muted{color:var(--muted)}
+textarea{width:100%;height:96px;font:13px ui-monospace,Menlo,monospace;color:var(--text);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:14px;padding:10px;resize:none}
+.btn{display:block;width:100%;text-align:center;text-decoration:none;font:inherit;font-weight:650;border:0;border-radius:999px;padding:13px 18px;margin-top:10px;cursor:pointer;color:#fff;background:linear-gradient(135deg,#7c5cff,#a383ff)}
+.ghost{background:rgba(255,255,255,.07);border:1px solid var(--line)}
+ol{padding-left:20px}li{margin:6px 0}
+.err{color:var(--neg)}
+</style>
+</head>
+<body>
+<main id="m"></main>
+<script>
+// Page de retour après l'accord donné à BNP : affiche le code à coller dans GitHub. Rien n'est envoyé nulle part.
+const q = new URLSearchParams(location.search);
+const code = q.get('code'), err = q.get('error'), m = document.getElementById('m');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+if (code) {
+  m.innerHTML = `<h1>✅ Accord BNP reçu</h1>
+  <div class="card"><p>Dernière étape : copie ce code et colle-le dans GitHub pour terminer la liaison.</p>
+  <textarea id="c" readonly>${esc(code)}</textarea>
+  <button class="btn" id="copy">📋 Copier le code</button>
+  <ol class="muted"><li>Touche <b>Ouvrir GitHub</b>.</li><li><b>Run workflow</b> › colle le code › <b>Run workflow</b>.</li><li>Attends la coche verte (environ 30 secondes).</li></ol>
+  <a class="btn ghost" href="https://github.com/samextaz/mon-budget-sync/actions/workflows/terminer.yml">Ouvrir GitHub</a>
+  <p class="muted" style="font-size:13px">Ce code ne sert qu’une fois et expire au bout de quelques minutes.</p></div>`;
+  document.getElementById('copy').onclick = () => {
+    const t = document.getElementById('c'); t.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).catch(() => document.execCommand('copy'));
+    document.getElementById('copy').textContent = '✓ Code copié';
+  };
+} else {
+  m.innerHTML = `<h1>Liaison BNP</h1><div class="card">${err
+    ? `<p class="err">La banque a répondu : ${esc(q.get('error_description') || err)}</p><p class="muted">Tu peux recommencer depuis GitHub (workflow « Relier BNP »).</p>`
+    : '<p class="muted">Cette page s’affiche après ton accord sur le site de BNP.</p>'}
+  <a class="btn ghost" href="./">Ouvrir Mon Budget</a></div>`;
+}
+</script>
+</body>
+</html>

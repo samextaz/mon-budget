@@ -1,6 +1,8 @@
-// Met l'appli en cache pour qu'elle marche hors ligne. Aucune donnée bancaire ne passe ici.
-const CACHE = 'mon-budget-v3';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+// Service worker de Mon Budget : appli hors ligne + résumé du soir.
+importScripts('core.js');
+
+const CACHE = 'mon-budget-v4';
+const FILES = ['./', './index.html', './core.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -18,4 +20,34 @@ self.addEventListener('fetch', e => {
       .then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
       .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
   );
+});
+
+// Notification envoyée par le dépôt privé mon-budget-sync (contenu chiffré de bout en bout par le protocole Web Push).
+self.addEventListener('push', e => {
+  e.waitUntil((async () => {
+    let p = {};
+    try { p = e.data ? e.data.json() : {}; } catch (_) { p = { kind: 'msg', title: 'Mon Budget', body: e.data ? e.data.text() : '' }; }
+    let title = p.title || 'Mon Budget', body = p.body || '';
+    if (p.kind !== 'msg') {
+      try {
+        S = normalize(await idbGet('state'));
+        applySync(p);
+        S.updatedAt = Date.now();
+        await idbSet('state', S);
+        ({ title, body } = nightSummary(p));
+      } catch (err) {
+        title = 'Mon Budget';
+        body = 'Nouvelles opérations reçues : ouvre l’appli pour les voir.';
+      }
+    }
+    await self.registration.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'resume-soir', data: { url: './' } });
+  })());
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if ('focus' in c) return c.focus();
+    return clients.openWindow('./');
+  }));
 });
