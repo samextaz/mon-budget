@@ -1,7 +1,7 @@
 // Service worker de Mon Budget : appli hors ligne + résumé du soir.
 importScripts('core.js');
 
-const CACHE = 'mon-budget-v9';
+const CACHE = 'mon-budget-v10';
 const FILES = ['./', './index.html', './core.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

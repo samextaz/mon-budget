@@ -298,7 +298,7 @@ function renderSubs(){
   html+=sugI.map(i=>`<div class="alert">🔎<span style="flex:1">Repéré : <b>${h(i.name)}</b> · ${money(i.amount)} vers le ${i.day}</span><button class="sm" data-action="addIncome" data-kw="${h(i.kw)}" data-name="${h(i.name)}" data-amount="${i.amount}" data-day="${i.day}">Ajouter</button><button class="link small" data-action="ignore" data-key="${h(i.kw)}">✕</button></div>`).join('');
   html+=`<p><button class="ghost full" data-action="addIncome">+ Ajouter un revenu</button></p></div>`;
 
-  const list=recurring().filter(r=>r.cat!=='epargne'&&!matchesCredit(r.key)),total=list.reduce((a,r)=>a+r.amount,0);
+  const list=recurring().filter(r=>r.cat!=='epargne'&&!isCreditRec(r)),total=list.reduce((a,r)=>a+r.amount,0);
   html+=`<div class="card"><h2>Abonnements & prélèvements</h2>
    <div class="big">${cnt(total,true)}<span class="muted" style="font-size:18px;font-weight:500"> / mois</span></div>
    <p class="muted small">soit ${money(total*12,true)} par an. Détectés automatiquement : même montant, environ une fois par mois.</p></div>`;
@@ -331,7 +331,7 @@ function renderSettings(){
   <div class="card"><h2>Sauvegarde</h2><p class="muted small" style="margin-top:0">Tes données sont uniquement sur ce téléphone. Fais une sauvegarde de temps en temps (dans Fichiers / iCloud Drive) pour ne rien perdre.</p>
    <button class="ghost full" data-action="export">💾 Exporter une sauvegarde</button><p><button class="ghost full" data-action="restore">Restaurer une sauvegarde</button></p></div>
   <div class="card"><h2>Données</h2><button class="danger full" data-action="wipe">Tout effacer</button></div>
-  <p class="muted small" style="text-align:center">Mon Budget · version 9 · fonctionne hors ligne · aucune donnée envoyée</p>`}
+  <p class="muted small" style="text-align:center">Mon Budget · version 10 · fonctionne hors ligne · aucune donnée envoyée</p>`}
 
 /* Montant qui défile de 0 à sa valeur quand l'écran apparaît */
 const cnt=(v,round)=>`<span data-count="${v}"${round?' data-round="1"':''}>${money(v,round)}</span>`;
@@ -527,7 +527,7 @@ async function enablePush(){
      <p><button class="ghost full" data-action="close">Fermer</button></p>`);
   }catch(e){console.error(e);toast('Impossible d’activer les notifications sur ce téléphone')}}
 
-render();pullFromWorker();
+recat();render();pullFromWorker();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>

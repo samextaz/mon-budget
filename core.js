@@ -18,9 +18,9 @@ const CAT=Object.fromEntries(CATS.map(c=>[c.id,c]));
 const SPEND_CATS=CATS.filter(c=>!['revenus','epargne','carte'].includes(c.id));
 const KW={
  carte:['DEBIT MENSUEL CARTE','RELEVE CARTE','RELEVE CB','TOTAL CARTE','TOTAL FACTURES CARTE','DEBIT DIFFERE','ARRETE CARTE'],
- credits:['COFIDIS','CETELEM','SOFINCO','FLOA','ONEY','ALMA','KLARNA','SCALAPAY','YOUNITED','FRANFINANCE','CA CONSUMER','CARREFOUR BANQUE','BNP PERSONAL FINANCE','PERSONAL FINANCE','FINANCO','CREATIS','CREDIT RENOUVELABLE','ECHEANCE PRET','ECH PRET','PRET PERSO','REMBOURSEMENT PRET','4X','3X','PAYPAL PAY IN','PAY IN 4'],
+ credits:['COFIDIS','CETELEM','SOFINCO','FLOA','ONEY','ALMA','KLARNA','SCALAPAY','YOUNITED','FRANFINANCE','CA CONSUMER','CARREFOUR BANQUE','BNP PERSONAL FINANCE','BNP PARIBAS PERSONAL','PERSONAL FINANCE','FINANCO','CREATIS','CREDIT RENOUVELABLE','ECHEANCE PRET','ECH PRET','PRET PERSO','REMBOURSEMENT PRET','4X','3X','PAYPAL PAY IN','PAY IN 4'],
  retraits:['RETRAIT DAB','RETRAIT','DAB'],
- banque:['FRAIS','COMMISSION','COTISATION','AGIOS','ESPRIT LIBRE','INTERETS DEBITEURS'],
+ banque:['FRAIS','COMMISSION','COMMISSIONS','COTISATION','AGIOS','ESPRIT LIBRE','INTERETS DEBITEURS'],
  epargne:['LIVRET A','LIVRET','LDDS','LEP','PEL','EPARGNE','ASSURANCE VIE'],
  restos:['UBER EATS','UBEREATS','DELIVEROO','JUST EAT','MCDONALD','MCDONALDS','MC DO','BURGER KING','KFC','STARBUCKS','RESTAURANT','RESTO','BRASSERIE','BOULANGERIE','SUSHI','PIZZA','TACOS','O TACOS','FIVE GUYS','DOMINOS','QUICK','SUBWAY','CAFE'],
  abonnements:['NETFLIX','SPOTIFY','DEEZER','DISNEY','PRIME VIDEO','AMAZON PRIME','CANAL','APPLE COM BILL','APPLE.COM','ICLOUD','GOOGLE','YOUTUBE','PLAYSTATION','XBOX','NINTENDO','BASIC FIT','BASIC-FIT','FITNESS PARK','KEEP COOL','ON AIR','CHATGPT','OPENAI','ANTHROPIC','CLAUDE','AUDIBLE','CRUNCHYROLL','MOLOTOV','DAZN','BEIN'],
@@ -175,7 +175,10 @@ function addTransactions(list,src){
    Le service worker l'ajoute aux données puis affiche le résumé calculé avec la prévision de fin de mois. */
 const BAL_ORDER=['ITBD','CLBD','XPCD','ITAV','CLAV','OPBD','PRCD'];
 function pickBalance(b){if(!b||!b.length)return null;for(const t of BAL_ORDER){const f=b.find(x=>x[0]===t);if(f)return +f[1]}return +b[0][1]}
+/* Reclasse les opérations restées en « Autres » quand les mots-clés s'améliorent. */
+function recat(){for(const t of S.tx)if(t.cat==='autres'){const c=categorize(t.label,t.amount);if(c!=='autres')t.cat=c}}
 function applySync(p){
+  recat();
   const added=addTransactions((p.x||[]).map(r=>({date:r[0],amount:+r[1],label:r[2]||'Opération',id:r[3]})),'s');
   const bal=pickBalance(p.b);if(bal!=null&&!isNaN(bal)){S.settings.balance=Math.round(bal*100)/100;S.settings.balanceDate=p.d||todayISO()}
   // BNP : « solde prévisionnel » (OTHR) = solde comptable (CLBD) − achats carte à débit différé pas encore débités.
@@ -206,6 +209,8 @@ function nextDue(day,after){const y=+after.slice(0,4),m=+after.slice(5,7);let d=
 function creditLeft(c,t=todayISO()){return Math.max(0,ymDiff(nextDue(c.day,t).slice(0,7),c.end)+1)}
 function savedThisMonth(){const ym=todayISO().slice(0,7);return -S.tx.filter(x=>x.cat==='epargne'&&x.date.slice(0,7)===ym).reduce((a,x)=>a+x.amount,0)}
 function creditByCard(c){if(!c.kw)return false;const x=S.tx.find(t=>t.amount<0&&cleaned(t.label).includes(c.kw));return !!x&&/(^|\s)CARTE\s/.test(up(x.label))}
+// Une charge régulière qui a le même montant qu'un crédit suivi est ce crédit : on ne la compte pas deux fois.
+const isCreditRec=r=>matchesCredit(r.key)||S.credits.some(c=>Math.abs(c.amount-r.amount)<0.01);
 const matchesCredit=key=>S.credits.some(c=>c.kw&&(key.includes(c.kw)||c.kw.includes(key)));
 function detectIncomes(){
   const from=addDays(todayISO(),-100),g={};
@@ -255,7 +260,7 @@ function forecast(){
       if(st.cardDeferred&&creditByCard(c)){if(d<=cutoff)ev.push({date:end,amount:-c.amount,name:c.name+' (carte)',e:'🏦',credit:true})}
       else ev.push({date:d,amount:-c.amount,name:c.name,e:'🏦',credit:true});d=nextDue(c.day,d)}}
   for(const r of recurring()){
-    if(r.cat==='epargne'||matchesCredit(r.key))continue;
+    if(r.cat==='epargne'||isCreditRec(r))continue;
     let d=r.next;while(d<=ref)d=addMonths(d,1);if(d>end)continue;
     const byCard=st.cardDeferred&&/(^|\s)(FACTURE )?CARTE\s/.test(up(r.label));
     if(byCard){if(d>cutoff)continue;ev.push({date:end,amount:-r.amount,name:pretty(r.key)+' (carte)',e:(CAT[r.cat]||CAT.autres).e})}
@@ -289,7 +294,7 @@ function claudeSummary(){
   if(S.incomes.length)L.push('Revenus : '+S.incomes.map(i=>`${i.name} ${m(i.amount)} le ${i.day}`).join(' ; '));
   const cr=S.credits.filter(c=>creditLeft(c,t)>0);
   if(cr.length)L.push('Crédits / paiements en plusieurs fois : '+cr.map(c=>`${c.name} ${m(c.amount)}/mois le ${c.day} jusqu’à ${c.end} (${creditLeft(c,t)} restantes)`).join(' ; '));
-  const rec=recurring().filter(r=>r.cat!=='epargne'&&!matchesCredit(r.key));
+  const rec=recurring().filter(r=>r.cat!=='epargne'&&!isCreditRec(r));
   if(rec.length)L.push('Charges régulières : '+rec.map(r=>`${pretty(r.key)} ${m(r.amount)}`).join(' ; '));
   for(let i=2;i>=0;i--){const ym=ymAdd(t.slice(0,7),-i),s=monthStats(ym);if(!s.spent&&!s.income)continue;
     L.push(`${ym} : entrées ${m(s.income)}, dépenses ${m(s.spent)} — `+Object.entries(s.by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${(CAT[k]||CAT.autres).n} ${m(v)}`).join(', '))}
