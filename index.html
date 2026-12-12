@@ -229,7 +229,7 @@ function renderHome(){
     if(f.min<0&&f.projected>=0)html+=`<div class="alert">⚠️<span>Attention : ton compte passerait à <b class="neg">${money(f.min)}</b> le ${fmtShort(f.minDate)}, avant l’arrivée d’un salaire. Garde de la marge d’ici là.</span></div>`;
     html+=`<div class="row small" style="margin-top:6px"><span>Salaires encore attendus</span><span class="num pos">+ ${money(tot(e=>e.income))}</span></div>
       <div class="row small"><span>Crédits & paiements en plusieurs fois</span><span class="num">− ${money(-tot(e=>e.credit))}</span></div>
-      ${st.cardDeferred?`<div class="row small"><span>Débit carte différée (encours)</span><span class="num">− ${money(st.cardPending||0)}</span></div>`:''}
+      ${st.cardDeferred?`<div class="row small"><span>Débit carte différée (encours${st.cardAuto?' BNP':''})</span><span class="num">− ${money(cardDueThisMonth())}</span></div>`:''}
       <div class="row small"><span>Loyer, factures & abonnements</span><span class="num">− ${money(-tot(e=>!e.income&&!e.credit&&!e.name.startsWith('Débit carte')))}</span></div>
       ${f.savingsLeft?`<div class="row small"><span>Épargne encore à mettre de côté</span><span class="num">− ${money(f.savingsLeft)}</span></div>`:''}
       <details><summary class="small">Voir le détail jour par jour (${f.ev.length})</summary>${f.ev.map(e=>`<div class="row small"><span>${fmtShort(e.date)} · ${e.e} ${h(e.name)}</span><span class="num ${e.amount>0?'pos':''}">${e.amount>0?'+':''}${money(e.amount)}<br><span class="muted ${e.after<0?'neg':''}">→ ${money(e.after)}</span></span></div>`).join('')||'<p class="muted small">Rien de prévu.</p>'}</details>
@@ -317,7 +317,7 @@ function renderSettings(){
    <p class="muted small">${S.tx.length} opérations enregistrées${S.tx.length?`, du ${fmtShort(S.tx[S.tx.length-1].date)} au ${fmtShort(S.tx[0].date)}`:''}${S.tx.length&&fmtShort(S.tx[0].date).endsWith('.')?'':'.'} Tu peux réimporter un relevé qui chevauche le précédent : les doublons sont ignorés.</p></div>
   <div class="card"><h2>Solde & carte</h2>
    <div class="row"><span>Solde actuel</span><span class="num">${st.balance!=null?money(st.balance):'—'}</span></div>
-   ${st.cardDeferred?`<div class="row"><span>Encours carte</span><span class="num">${money(st.cardPending||0)}</span></div>`:''}
+   ${st.cardDeferred?`<div class="row"><span>Encours carte${st.cardAuto?` <span class="small">(auto, BNP ${fmtShort(st.cardAuto)})</span>`:''}</span><span class="num">${money(st.cardPending||0)}</span></div>`:''}
    <button class="ghost full" data-action="balance">Mettre à jour</button>
    <label class="check" style="margin-top:14px"><input type="checkbox" data-set="cardDeferred" ${st.cardDeferred?'checked':''}> Carte à débit différé (débitée le dernier jour du mois)</label>
    ${st.cardDeferred?`<label class="field"><span>Les achats sont arrêtés le</span><select data-set="cardCutoff">${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${(st.cardCutoff||28)===i+1?'selected':''}>${i+1} du mois</option>`).join('')}</select></label>
@@ -359,7 +359,7 @@ function balanceSheet(suggest,intro){
   openSheet(`<h1>Solde actuel</h1>${intro?`<p class="muted">${h(intro)}</p>`:''}
    <label class="field"><span>Le solde de ton compte aujourd’hui (regarde-le dans l’appli BNP)</span>
    <input type="text" inputmode="decimal" id="bal" value="${v!=null?String(v).replace('.',','):''}" placeholder="ex. 845,20"></label>
-   ${S.settings.cardDeferred?`<label class="field"><span>Encours de ta carte à débit différé (montant « à débiter » affiché par BNP, 0 si rien)</span>
+   ${S.settings.cardDeferred?`<label class="field"><span>Encours de ta carte à débit différé${S.settings.cardAuto?' — mis à jour automatiquement chaque soir avec BNP':' (montant « à débiter » affiché par BNP, 0 si rien)'}</span>
    <input type="text" inputmode="decimal" id="pending" value="${S.settings.cardPending?String(S.settings.cardPending).replace('.',','):''}" placeholder="ex. 312,40"></label>`:''}
    <button class="full" data-action="saveBalance">Enregistrer</button><p><button class="ghost full" data-action="close">Plus tard</button></p>`);
   setTimeout(()=>{const i=$('#bal');i&&i.focus()},50)}

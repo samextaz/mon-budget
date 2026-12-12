@@ -178,6 +178,9 @@ function pickBalance(b){if(!b||!b.length)return null;for(const t of BAL_ORDER){c
 function applySync(p){
   const added=addTransactions((p.x||[]).map(r=>({date:r[0],amount:+r[1],label:r[2]||'Opération',id:r[3]})),'s');
   const bal=pickBalance(p.b);if(bal!=null&&!isNaN(bal)){S.settings.balance=Math.round(bal*100)/100;S.settings.balanceDate=p.d||todayISO()}
+  // BNP : « solde prévisionnel » (OTHR) = solde comptable (CLBD) − achats carte à débit différé pas encore débités.
+  const g=k=>{const f=(p.b||[]).find(x=>x[0]===k);return f?+f[1]:null},c=g('CLBD'),o=g('OTHR');
+  if(c!=null&&o!=null&&!isNaN(c)&&!isNaN(o)){S.settings.cardPending=Math.max(0,Math.round((c-o)*100)/100);S.settings.cardAuto=p.d||todayISO()}
   S.sync={last:p.d||todayISO(),at:new Date().toISOString(),warn:p.w||null};return added}
 function nightSummary(p){
   const n=p.t?p.t[0]:0,spent=p.t?Math.abs(p.t[1]):0,f=forecast(),parts=[];
@@ -245,7 +248,8 @@ function forecast(){
   const st=S.settings;if(st.balance==null)return null;
   const t=todayISO(),ref=st.balanceDate&&st.balanceDate<=t?st.balanceDate:t,end=eom(t),ev=[];
   const cutoff=clampDate(+t.slice(0,4),+t.slice(5,7),st.cardCutoff||28);
-  if(st.cardDeferred&&st.cardPending>0)ev.push({date:end,amount:-st.cardPending,name:'Débit carte différée (encours)',e:'💳'});
+  const due=cardDueThisMonth();
+  if(st.cardDeferred&&due>0)ev.push({date:end,amount:-due,name:'Débit carte différée (encours)',e:'💳'});
   for(const c of S.credits){let d=nextDue(c.day,ref);while(d<=end&&d.slice(0,7)<=c.end){
       // Payé par carte à débit différé : part avec le débit carte de fin de mois (ou le mois suivant après la date d'arrêt).
       if(st.cardDeferred&&creditByCard(c)){if(d<=cutoff)ev.push({date:end,amount:-c.amount,name:c.name+' (carte)',e:'🏦',credit:true})}
@@ -262,6 +266,15 @@ function forecast(){
   const savingsLeft=Math.max(0,(st.savingsGoal||0)-savedThisMonth());
   const projected=run-savingsLeft,days=Math.max(1,daysBetween(t,end)+1);
   return{ev,projected,end,days,perDay:projected/days,min,minDate,savingsLeft,ref,cutoff}}
+/* Part de l'encours carte débitée à la fin de ce mois : après la date d'arrêt (29-31),
+   les nouveaux achats partent sur le débit du mois suivant. */
+function cardDueThisMonth(){
+  const st=S.settings,p=+st.cardPending||0;if(!st.cardDeferred||p<=0)return 0;
+  const t=todayISO(),cutoff=clampDate(+t.slice(0,4),+t.slice(5,7),st.cardCutoff||28);
+  if(!st.cardAuto||t<=cutoff)return p;
+  const later=S.tx.filter(x=>x.amount<0&&/FACTURE CARTE/.test(up(x.label))&&!x.twin).map(x=>({a:-x.amount,d:purchaseDate(x.label,x.date)}))
+    .filter(x=>x.d>cutoff&&x.d<=t).reduce((a,x)=>a+x.a,0);
+  return Math.max(0,Math.round((p-later)*100)/100)}
 function creditsSummary(){
   const t=todayISO(),act=S.credits.filter(c=>creditLeft(c,t)>0);
   const monthly=act.reduce((a,c)=>a+c.amount,0),owed=act.reduce((a,c)=>a+c.amount*creditLeft(c,t),0);
