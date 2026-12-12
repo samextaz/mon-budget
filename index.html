@@ -150,6 +150,7 @@ main.go-r{animation:slideR .4s var(--ease)}
 .anim .chart i{animation:growY .8s var(--ease) both;animation-delay:calc(var(--i,0)*40ms + .2s)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .kpi{display:flex;flex-direction:column;margin:4px 0 14px}.kpi span{color:var(--muted);font-size:14px}.kpi b{font-size:38px;font-weight:800;letter-spacing:-.5px}.kpi small{color:var(--muted);font-size:12px}
+.card.subs{display:flex;flex-direction:column;cursor:pointer;border-color:rgba(167,139,250,.35);background:linear-gradient(135deg,rgba(124,92,255,.16),rgba(255,255,255,.03))}.card.subs span{color:var(--muted);font-size:14px}.card.subs b{font-size:30px;font-weight:800}.card.subs small{color:var(--muted);font-size:12px;margin-top:2px}
 .card.debt,.card.save{display:flex;flex-direction:column;cursor:pointer}.card.debt span,.card.save span{color:var(--muted);font-size:14px}.card.debt b,.card.save b{font-size:34px;font-weight:800}.card.debt small,.card.save small{color:var(--muted);font-size:12px;margin-top:2px}
 .card.debt{border-color:rgba(248,113,113,.35);background:linear-gradient(135deg,rgba(248,113,113,.14),rgba(255,255,255,.03))}.card.save{border-color:rgba(74,222,128,.3);background:linear-gradient(135deg,rgba(74,222,128,.12),rgba(255,255,255,.03))}
 </style>
@@ -231,6 +232,9 @@ function renderHome(){
   html+=`</div>`;
   if(ds.act.length)html+=`<div class="card debt" data-action="tab" data-tab="subs"><span>Mes dettes</span><b class="num neg">${cnt(ds.total)}</b>
     <small>${money(ds.monthly)} par mois · ${ds.act.length} crédit${ds.act.length>1?'s':''} · libre en ${fmtMonth(ds.free)}</small></div>`;
+  const ss=subsSummary();
+  if(ss.all.length)html+=`<div class="card subs" data-action="tab" data-tab="subs"><span>Mes abonnements</span><b class="num">${cnt(ss.total)}<span style="font-size:16px;font-weight:600;color:var(--muted)"> / mois</span></b>
+    <small>${ss.all.length} abonnement${ss.all.length>1?'s':''} · ${money(ss.total*12,true)} par an · ${ss.all.slice(0,4).map(x=>h(x.name)).join(', ')}${ss.all.length>4?'…':''}</small></div>`;
   html+=`<div class="card save" data-action="savings"><span>Mon épargne</span><b class="num pos">${cnt(sv)}</b>
     <small>${(S.savings||[]).length?S.savings.map(x=>`${h(x.name)} ${money(x.balance)}`).join(' · '):'Touche pour indiquer ton livret'}</small></div>`;
   return html}
@@ -245,7 +249,8 @@ function detailSheet(){
       ${st.cardDeferred?`<div class="row small"><span>Carte différée BNP (encours) <span class="small" data-action="filterCat" data-cat="_card" style="color:var(--accent2);cursor:pointer">voir</span></span><span class="num">− ${money(cardDueThisMonth())}</span></div>`:''}
       <div class="row small"><span>Crédits</span><span class="num">− ${money(Math.abs(tot(e=>e.credit)))}</span></div>
       <div class="row small"><span>Dépenses ponctuelles prévues</span><span class="num">− ${money(Math.abs(tot(e=>e.once&&e.amount<0)))}</span></div>
-      <div class="row small"><span>Loyer, factures & abonnements</span><span class="num">− ${money(Math.abs(tot(e=>!e.income&&!e.credit&&!e.once&&!e.name.startsWith('Débit carte'))))}</span></div>
+      <div class="row small"><span>Abonnements</span><span class="num">− ${money(Math.abs(tot(e=>e.sub)))}</span></div>
+      <div class="row small"><span>Loyer, factures & prélèvements</span><span class="num">− ${money(Math.abs(tot(e=>!e.income&&!e.credit&&!e.once&&!e.sub&&!e.name.startsWith('Débit carte'))))}</span></div>
       ${f.savingsLeft?`<div class="row small"><span>Épargne à mettre de côté</span><span class="num">− ${money(f.savingsLeft)}</span></div>`:''}
       <div class="row"><b>Solde prévu</b><b class="num ${f.projected<0?'neg':'pos'}">${money(f.projected)}</b></div>
       <details><summary class="small">Jour par jour (${f.ev.length})</summary>${f.ev.map(e=>`<div class="row small"><span>${fmtShort(e.date)} · ${e.e} ${h(e.name)}</span><span class="num ${e.amount>0?'pos':''}">${e.amount>0?'+':''}${money(e.amount)}<br><span class="muted ${e.after<0?'neg':''}">→ ${money(e.after)}</span></span></div>`).join('')||'<p class="muted small">Rien de prévu.</p>'}</details>
@@ -312,8 +317,11 @@ function renderSubs(){
   html+=sugI.map(i=>`<div class="alert">🔎<span style="flex:1">Repéré : <b>${h(i.name)}</b> · ${money(i.amount)} vers le ${i.day}</span><button class="sm" data-action="addIncome" data-kw="${h(i.kw)}" data-name="${h(i.name)}" data-amount="${i.amount}" data-day="${i.day}">Ajouter</button><button class="link small" data-action="ignore" data-key="${h(i.kw)}">✕</button></div>`).join('');
   html+=`<p><button class="ghost full" data-action="addIncome">+ Ajouter un revenu</button></p></div>`;
 
-  const list=recurring().filter(r=>r.cat!=='epargne'&&!isCreditRec(r)),total=list.reduce((a,r)=>a+r.amount,0);
-  html+=`<div class="card"><h2>Abonnements & prélèvements</h2>
+  const ss=subsSummary();
+  html+=`<div class="card"><h2>Mes abonnements</h2><div class="big">${cnt(ss.total,true)}<span class="muted" style="font-size:18px;font-weight:500"> / mois</span></div>
+   <p class="muted small">soit ${money(ss.total*12,true)} par an.</p>`+ss.all.map(x=>`<div class="tx"><div class="em" style="--c:#a78bfa">🔁</div><div class="mid"><b>${h(x.name)}</b><span class="muted small">${x.day?`vers le ${x.day}`:''}${x.via?` · via ${h(x.via)}`:''}</span></div><b class="num">${money(x.amount)}</b></div>`).join('')+`</div>`;
+  const list=recurring().filter(r=>r.cat!=='epargne'&&!isDeclared(r)&&!['abonnements','telecom'].includes(r.cat)),total=list.reduce((a,r)=>a+r.amount,0);
+  html+=`<div class="card"><h2>Loyer, factures & prélèvements</h2>
    <div class="big">${cnt(total,true)}<span class="muted" style="font-size:18px;font-weight:500"> / mois</span></div>
    <p class="muted small">soit ${money(total*12,true)} par an. Détectés automatiquement : même montant, environ une fois par mois.</p></div>`;
   if(!list.length)html+=`<div class="card"><p class="muted">Rien de détecté pour l’instant. Il faut au moins deux mois d’opérations : importe un relevé plus long.</p></div>`;
@@ -345,7 +353,7 @@ function renderSettings(){
   <div class="card"><h2>Sauvegarde</h2><p class="muted small" style="margin-top:0">Tes données sont uniquement sur ce téléphone. Fais une sauvegarde de temps en temps (dans Fichiers / iCloud Drive) pour ne rien perdre.</p>
    <button class="ghost full" data-action="export">💾 Exporter une sauvegarde</button><p><button class="ghost full" data-action="restore">Restaurer une sauvegarde</button></p></div>
   <div class="card"><h2>Données</h2><button class="danger full" data-action="wipe">Tout effacer</button></div>
-  <p class="muted small" style="text-align:center">Mon Budget · version 11 · fonctionne hors ligne · aucune donnée envoyée</p>`}
+  <p class="muted small" style="text-align:center">Mon Budget · version 12 · fonctionne hors ligne · aucune donnée envoyée</p>`}
 
 /* Montant qui défile de 0 à sa valeur quand l'écran apparaît */
 const cnt=(v,round)=>`<span data-count="${v}"${round?' data-round="1"':''}>${money(v,round)}</span>`;

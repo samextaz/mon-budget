@@ -87,7 +87,7 @@ const fmtMonth=ym=>new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7)-1,1)).toLocal
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- Données ---------- */
-function blank(){return{tx:[],rules:[],budgets:{},ignored:[],incomes:[],credits:[],oneoffs:[],savings:[],
+function blank(){return{tx:[],rules:[],budgets:{},ignored:[],incomes:[],credits:[],oneoffs:[],savings:[],subs:[],
   settings:{balance:null,balanceDate:null,savingsGoal:0,cardDeferred:true,cardCutoff:28,cardPending:0}}}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 var S=blank();
@@ -211,6 +211,13 @@ function savedThisMonth(){const ym=todayISO().slice(0,7);return -S.tx.filter(x=>
 function creditByCard(c){if(!c.kw)return false;const x=S.tx.find(t=>t.amount<0&&cleaned(t.label).includes(c.kw));return !!x&&/(^|\s)CARTE\s/.test(up(x.label))}
 // Une charge régulière qui a le même montant qu'un crédit suivi est ce crédit : on ne la compte pas deux fois.
 const isCreditRec=r=>matchesCredit(r.key)||S.credits.some(c=>Math.abs(c.amount-r.amount)<0.01);
+/* Abonnements déclarés (Spotify, iCloud… souvent payés via PayPal : le libellé BNP ne dit pas lequel, on les reconnaît au montant). */
+const subMatch=(s,amt)=>Math.abs(s.amount-amt)<0.01;
+const isDeclared=r=>isCreditRec(r)||(S.subs||[]).some(s=>subMatch(s,r.amount)||(s.kw&&r.key.includes(s.kw)));
+function subPaid(s,ym){return S.tx.some(t=>t.amount<0&&t.date.slice(0,7)===ym&&subMatch(s,-t.amount))}
+function subsSummary(){const own=(S.subs||[]).map(s=>({name:s.name,amount:s.amount,via:s.via,day:s.day,declared:true}));
+  const auto=recurring().filter(r=>['abonnements','telecom'].includes(r.cat)&&!isDeclared(r)).map(r=>({name:pretty(r.key),amount:r.amount,via:'',day:+r.next.slice(8)}));
+  const all=own.concat(auto).sort((a,b)=>b.amount-a.amount);return{all,total:all.reduce((a,x)=>a+x.amount,0)}}
 const matchesCredit=key=>S.credits.some(c=>c.kw&&(key.includes(c.kw)||c.kw.includes(key)));
 function detectIncomes(){
   const from=addDays(todayISO(),-100),g={};
@@ -260,11 +267,16 @@ function forecast(){
       if(st.cardDeferred&&creditByCard(c)){if(d<=cutoff)ev.push({date:end,amount:-c.amount,name:c.name+' (carte)',e:'🏦',credit:true})}
       else ev.push({date:d,amount:-c.amount,name:c.name,e:'🏦',credit:true});d=nextDue(c.day,d)}}
   for(const r of recurring()){
-    if(r.cat==='epargne'||isCreditRec(r))continue;
+    if(r.cat==='epargne'||isDeclared(r))continue;
     let d=r.next;while(d<=ref)d=addMonths(d,1);if(d>end)continue;
     const byCard=st.cardDeferred&&/(^|\s)(FACTURE )?CARTE\s/.test(up(r.label));
     if(byCard){if(d>cutoff)continue;ev.push({date:end,amount:-r.amount,name:pretty(r.key)+' (carte)',e:(CAT[r.cat]||CAT.autres).e})}
     else ev.push({date:d,amount:-r.amount,name:pretty(r.key),e:(CAT[r.cat]||CAT.autres).e})}
+  const ym=t.slice(0,7);
+  for(const s of S.subs||[]){if(subPaid(s,ym))continue;let d=clampDate(+t.slice(0,4),+t.slice(5,7),s.day||1);
+    if(d<=ref){if(daysBetween(d,ref)>7)continue;d=addDays(ref,1)>end?end:addDays(ref,1)}  // PayPal débite souvent quelques jours après
+    if(s.via==='carte'){if(st.cardDeferred&&d<=cutoff)ev.push({date:end,amount:-s.amount,name:s.name+' (carte)',e:'🔁',sub:true});continue}
+    ev.push({date:d,amount:-s.amount,name:s.name+(s.via?' ('+s.via+')':''),e:'🔁',sub:true})}
   for(const o of oneoffsAhead(ref,end))ev.push({date:o.date,amount:o.amount,name:o.name,e:o.amount>0?'💶':'🧾',income:o.amount>0,once:true});
   for(const i of S.incomes){let d=nextDue(i.day,ref);while(d<=end){ev.push({date:d,amount:i.amount,name:i.name,e:'💰',income:true});d=nextDue(i.day,d)}}
   ev.sort((a,b)=>a.date.localeCompare(b.date)||b.amount-a.amount);
@@ -295,7 +307,8 @@ function claudeSummary(){
   if(S.incomes.length)L.push('Revenus : '+S.incomes.map(i=>`${i.name} ${m(i.amount)} le ${i.day}`).join(' ; '));
   const cr=S.credits.filter(c=>creditLeft(c,t)>0);
   if(cr.length)L.push('Crédits / paiements en plusieurs fois : '+cr.map(c=>`${c.name} ${m(c.amount)}/mois le ${c.day} jusqu’à ${c.end} (${creditLeft(c,t)} restantes)`).join(' ; '));
-  const rec=recurring().filter(r=>r.cat!=='epargne'&&!isCreditRec(r));
+  const ss=subsSummary();if(ss.all.length)L.push('Abonnements : '+ss.all.map(x=>`${x.name} ${m(x.amount)}${x.via?' via '+x.via:''}`).join(' ; '));
+  const rec=recurring().filter(r=>r.cat!=='epargne'&&!isDeclared(r));
   if(rec.length)L.push('Charges régulières : '+rec.map(r=>`${pretty(r.key)} ${m(r.amount)}`).join(' ; '));
   for(let i=2;i>=0;i--){const ym=ymAdd(t.slice(0,7),-i),s=monthStats(ym);if(!s.spent&&!s.income)continue;
     L.push(`${ym} : entrées ${m(s.income)}, dépenses ${m(s.spent)} — `+Object.entries(s.by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${(CAT[k]||CAT.autres).n} ${m(v)}`).join(', '))}
@@ -324,12 +337,13 @@ function applyConfig(p){
   if(p.credits)S.credits=p.credits.map(c=>({id:uid(),name:c.name,amount:+c.amount,day:+c.day,end:c.end,kw:c.kw||'',left:c.left??null,leftDate:c.leftDate||null,rate:c.rate||0,ins:c.ins||0,lender:c.lender||'',n0:c.n0||0}));
   if(p.oneoffs)S.oneoffs=p.oneoffs.map(o=>({id:o.id||uid(),date:o.date,amount:+o.amount,name:o.name,from:o.from||todayISO()}));
   if(p.savings)S.savings=p.savings.map(x=>({name:x.name,balance:+x.balance,date:x.date||todayISO()}));
+  if(p.subs)S.subs=p.subs.map(x=>({name:x.name,amount:+x.amount,day:+x.day||1,via:x.via||'',kw:x.kw||''}));
   if(p.incomes)S.incomes=p.incomes.map(i=>({id:uid(),name:i.name,amount:+i.amount,day:+i.day,kw:i.kw||''}));
   if(p.id)S.cfgDone=[...(S.cfgDone||[]),p.id].slice(-50);
   return true}
 function creditsSummary(){
   const t=todayISO(),act=S.credits.filter(c=>creditLeft(c,t)>0);
-  const monthly=act.reduce((a,c)=>a+c.amount,0),owed=act.reduce((a,c)=>a+c.amount*creditLeft(c,t),0);
+  const monthly=act.reduce((a,c)=>a+c.amount,0),owed=act.reduce((a,c)=>a+debtLeft(c,t),0);
   const last=act.reduce((m,c)=>c.end>m?c.end:m,'');
   const startYm=t.slice(0,7),months=[];
   for(let i=0;i<12;i++){const ym=ymAdd(startYm,i);months.push({ym,v:act.filter(c=>ym<=c.end&&ym>=nextDue(c.day,t).slice(0,7)).reduce((a,c)=>a+c.amount,0)})}
