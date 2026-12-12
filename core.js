@@ -275,6 +275,29 @@ function cardDueThisMonth(){
   const later=S.tx.filter(x=>x.amount<0&&/FACTURE CARTE/.test(up(x.label))&&!x.twin).map(x=>({a:-x.amount,d:purchaseDate(x.label,x.date)}))
     .filter(x=>x.d>cutoff&&x.d<=t).reduce((a,x)=>a+x.a,0);
   return Math.max(0,Math.round((p-later)*100)/100)}
+/* Achats carte à débit différé du cycle en cours (du 29 du mois précédent au 28) : date d'achat + commerçant. */
+const isCardBuy=x=>x.amount<0&&/FACTURE CARTE/.test(up(x.label));
+function cardCycle(t){t=t||todayISO();const st=S.settings,co=st.cardCutoff||28,y=+t.slice(0,4),m=+t.slice(5,7);
+  const end=clampDate(y,m,co),start=addDays(clampDate(y,m-1,co),1);
+  return t<=end?{start,end}:{start:addDays(end,1),end:clampDate(y,m+1,co)}}
+function cardBuys(c){c=c||cardCycle();return S.tx.filter(x=>isCardBuy(x)&&!x.twin&&x.date>=c.start&&x.date<=c.end)}
+/* Résumé texte à coller dans une conversation avec Claude pour avoir des conseils. */
+function claudeSummary(){
+  const st=S.settings,t=todayISO(),f=forecast(),L=[],m=v=>money(v);
+  L.push(`Mon Budget — résumé du ${fmtShort(t)}`);
+  if(st.balance!=null)L.push(`Solde : ${m(st.balance)} · encours carte différée : ${m(st.cardPending||0)}${f?` · fin de mois prévue : ${m(f.projected)} (point bas ${m(f.min)} le ${fmtShort(f.minDate)})`:''}`);
+  if(S.incomes.length)L.push('Revenus : '+S.incomes.map(i=>`${i.name} ${m(i.amount)} le ${i.day}`).join(' ; '));
+  const cr=S.credits.filter(c=>creditLeft(c,t)>0);
+  if(cr.length)L.push('Crédits / paiements en plusieurs fois : '+cr.map(c=>`${c.name} ${m(c.amount)}/mois le ${c.day} jusqu’à ${c.end} (${creditLeft(c,t)} restantes)`).join(' ; '));
+  const rec=recurring().filter(r=>r.cat!=='epargne'&&!matchesCredit(r.key));
+  if(rec.length)L.push('Charges régulières : '+rec.map(r=>`${pretty(r.key)} ${m(r.amount)}`).join(' ; '));
+  for(let i=2;i>=0;i--){const ym=ymAdd(t.slice(0,7),-i),s=monthStats(ym);if(!s.spent&&!s.income)continue;
+    L.push(`${ym} : entrées ${m(s.income)}, dépenses ${m(s.spent)} — `+Object.entries(s.by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${(CAT[k]||CAT.autres).n} ${m(v)}`).join(', '))}
+  const c=cardCycle(),cb=cardBuys(c);
+  if(cb.length)L.push(`Achats carte différée du ${fmtShort(c.start)} au ${fmtShort(c.end)} (${cb.length}, total ${m(-cb.reduce((a,x)=>a+x.amount,0))}) : `+cb.map(x=>`${x.date.slice(8)}/${x.date.slice(5,7)} ${pretty(keyOf(x.label))} ${m(-x.amount)}`).join(' ; '));
+  const other=S.tx.filter(x=>!isCardBuy(x)&&x.cat!=='carte'&&daysBetween(x.date,t)<=31).slice(0,60);
+  if(other.length)L.push('Autres opérations (31 j) : '+other.map(x=>`${x.date.slice(8)}/${x.date.slice(5,7)} ${pretty(keyOf(x.label))} ${x.amount>0?'+':''}${m(x.amount)}`).join(' ; '));
+  return L.join('\n')}
 function creditsSummary(){
   const t=todayISO(),act=S.credits.filter(c=>creditLeft(c,t)>0);
   const monthly=act.reduce((a,c)=>a+c.amount,0),owed=act.reduce((a,c)=>a+c.amount*creditLeft(c,t),0);

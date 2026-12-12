@@ -229,7 +229,7 @@ function renderHome(){
     if(f.min<0&&f.projected>=0)html+=`<div class="alert">⚠️<span>Attention : ton compte passerait à <b class="neg">${money(f.min)}</b> le ${fmtShort(f.minDate)}, avant l’arrivée d’un salaire. Garde de la marge d’ici là.</span></div>`;
     html+=`<div class="row small" style="margin-top:6px"><span>Salaires encore attendus</span><span class="num pos">+ ${money(tot(e=>e.income))}</span></div>
       <div class="row small"><span>Crédits & paiements en plusieurs fois</span><span class="num">− ${money(-tot(e=>e.credit))}</span></div>
-      ${st.cardDeferred?`<div class="row small"><span>Débit carte différée (encours${st.cardAuto?' BNP':''})</span><span class="num">− ${money(cardDueThisMonth())}</span></div>`:''}
+      ${st.cardDeferred?`<div class="row small"><span>Débit carte différée (encours${st.cardAuto?' BNP':''}) <span class="small" data-action="filterCat" data-cat="_card" style="color:var(--accent2);cursor:pointer">voir</span></span><span class="num">− ${money(cardDueThisMonth())}</span></div>`:''}
       <div class="row small"><span>Loyer, factures & abonnements</span><span class="num">− ${money(-tot(e=>!e.income&&!e.credit&&!e.name.startsWith('Débit carte')))}</span></div>
       ${f.savingsLeft?`<div class="row small"><span>Épargne encore à mettre de côté</span><span class="num">− ${money(f.savingsLeft)}</span></div>`:''}
       <details><summary class="small">Voir le détail jour par jour (${f.ev.length})</summary>${f.ev.map(e=>`<div class="row small"><span>${fmtShort(e.date)} · ${e.e} ${h(e.name)}</span><span class="num ${e.amount>0?'pos':''}">${e.amount>0?'+':''}${money(e.amount)}<br><span class="muted ${e.after<0?'neg':''}">→ ${money(e.after)}</span></span></div>`).join('')||'<p class="muted small">Rien de prévu.</p>'}</details>
@@ -253,11 +253,12 @@ function txRow(x){const c=CAT[x.cat]||CAT.autres;return `<div class="tx" data-ac
   <div class="mid"><b>${h(pretty(keyOf(x.label)))}</b><span class="muted small">${c.n}</span></div><b class="num ${x.amount>0?'pos':''}">${x.amount>0?'+':''}${money(x.amount)}</b></div>`}
 function renderTx(){
   let list=S.tx;const q=up(txQuery).trim();
-  if(txCat)list=list.filter(x=>x.cat===txCat);if(q)list=list.filter(x=>up(x.label).includes(q));
+  const cyc=cardCycle();
+  if(txCat==='_card')list=cardBuys(cyc);else if(txCat)list=list.filter(x=>x.cat===txCat);if(q)list=list.filter(x=>up(x.label).includes(q));
   const total=list.reduce((a,x)=>a+x.amount,0);
   let html=`<div class="top"><h1>Opérations</h1><button class="sm" data-action="import">📥 Importer</button></div>
-   <div class="filters"><input type="search" id="q" placeholder="Rechercher…" value="${h(txQuery)}"><select id="fc"><option value="">Toutes</option>${CATS.map(c=>`<option value="${c.id}" ${txCat===c.id?'selected':''}>${c.e} ${c.n}</option>`).join('')}</select></div>
-   <p class="muted small">${list.length} opération${list.length>1?'s':''}${q||txCat?` · total ${money(total)}`:''}</p><div class="card" style="padding-top:4px">`;
+   <div class="filters"><input type="search" id="q" placeholder="Rechercher…" value="${h(txQuery)}"><select id="fc"><option value="">Toutes</option><option value="_card" ${txCat==='_card'?'selected':''}>💳 Carte différée (ce mois)</option>${CATS.map(c=>`<option value="${c.id}" ${txCat===c.id?'selected':''}>${c.e} ${c.n}</option>`).join('')}</select></div>
+   <p class="muted small">${list.length} opération${list.length>1?'s':''}${q||txCat?` · total ${money(total)}`:''}</p>${txCat==='_card'?`<div class="card"><div class="row"><span>Achats du ${fmtShort(cyc.start)} au ${fmtShort(cyc.end)}</span><b class="num">${money(-total)}</b></div><div class="row small"><span>Débités le</span><span class="num">${fmtShort(eom(cyc.end))}</span></div>${S.settings.cardAuto?`<div class="row small"><span>Encours annoncé par BNP</span><span class="num">${money(S.settings.cardPending||0)}</span></div>`:''}</div>`:''}<div class="card" style="padding-top:4px">`;
   if(!list.length)html+=`<p class="muted">Rien à afficher.</p>`;
   let last='';for(const x of list.slice(0,txLimit)){if(x.date!==last){html+=`<div class="day">${fmtDay(x.date)}</div>`;last=x.date}html+=txRow(x)}
   html+=`</div>`;if(list.length>txLimit)html+=`<button class="ghost full" data-action="more">Afficher plus</button>`;
@@ -325,6 +326,8 @@ function renderSettings(){
   <div class="card"><h2>Synchro BNP & résumé du soir</h2>
    ${S.sync?`<div class="row"><span>Dernière synchro</span><span class="num">${fmtShort(S.sync.last)}</span></div>${S.sync.warn?`<div class="alert">🔑<span>${h(S.sync.warn)}</span></div>`:''}`:'<p class="muted small" style="margin-top:0">Chaque soir vers 22 h, ton solde et tes opérations du jour arrivent tout seuls, avec une notification : dépensé aujourd’hui, solde, fin de mois prévue.</p>'}
    ${pushHelp()}</div>
+  <div class="card"><h2>Conseils avec Claude</h2><p class="muted small" style="margin-top:0">Copie un résumé de ton budget (soldes, crédits, charges, achats carte) et colle-le dans ta conversation avec Claude pour avoir des conseils. Rien n’est envoyé sans toi.</p>
+   <button class="ghost full" data-action="copyClaude">📋 Copier mon résumé</button></div>
   <div class="card"><h2>Sauvegarde</h2><p class="muted small" style="margin-top:0">Tes données sont uniquement sur ce téléphone. Fais une sauvegarde de temps en temps (dans Fichiers / iCloud Drive) pour ne rien perdre.</p>
    <button class="ghost full" data-action="export">💾 Exporter une sauvegarde</button><p><button class="ghost full" data-action="restore">Restaurer une sauvegarde</button></p></div>
   <div class="card"><h2>Données</h2><button class="danger full" data-action="wipe">Tout effacer</button></div>
@@ -476,6 +479,7 @@ document.addEventListener('click',e=>{
     if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f],title:'Sauvegarde Mon Budget'}).catch(()=>{});
     else{const u=URL.createObjectURL(blob);const l=document.createElement('a');l.href=u;l.download=name;l.click();setTimeout(()=>URL.revokeObjectURL(u),2000)}}
   else if(act==='push')enablePush();
+  else if(act==='copyClaude'){const v=claudeSummary();(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>toast('Résumé copié : colle-le dans Claude'),()=>{openSheet(`<h2>Ton résumé</h2><textarea id="pcode" rows="10" style="width:100%">${h(v)}</textarea><button class="full" data-action="copyPush">Copier</button>`)})}
   else if(act==='copyPush'){const t=$('#pcode');t.select();(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>toast('Code copié'),()=>{document.execCommand('copy');toast('Code copié')})}
   else if(act==='wipe'){if(confirm('Effacer toutes les opérations, budgets et réglages de ce téléphone ? Cette action est définitive (sauf si tu as une sauvegarde).')){S=blank();save();render();toast('Tout a été effacé')}}
 });
