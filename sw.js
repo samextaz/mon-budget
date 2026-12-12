@@ -1,7 +1,7 @@
 // Service worker de Mon Budget : appli hors ligne + résumé du soir.
 importScripts('core.js');
 
-const CACHE = 'mon-budget-v10';
+const CACHE = 'mon-budget-v11';
 const FILES = ['./', './index.html', './core.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -28,7 +28,15 @@ self.addEventListener('push', e => {
     let p = {};
     try { p = e.data ? e.data.json() : {}; } catch (_) { p = { kind: 'msg', title: 'Mon Budget', body: e.data ? e.data.text() : '' }; }
     let title = p.title || 'Mon Budget', body = p.body || '';
-    if (p.kind !== 'msg') {
+    if (p.kind === 'cfg') {
+      try {
+        S = normalize(await idbGet('state'));
+        applyConfig(p);
+        S.updatedAt = Date.now();
+        await idbSet('state', S);
+        title = 'Mon Budget mis à jour ✨'; body = p.note || 'Tes crédits et ton épargne ont été mis à jour.';
+      } catch (err) { title = 'Mon Budget'; body = 'Mise à jour reçue : ouvre l’appli.'; }
+    } else if (p.kind !== 'msg') {
       try {
         S = normalize(await idbGet('state'));
         applySync(p);

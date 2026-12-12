@@ -87,7 +87,7 @@ const fmtMonth=ym=>new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7)-1,1)).toLocal
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- Données ---------- */
-function blank(){return{tx:[],rules:[],budgets:{},ignored:[],incomes:[],credits:[],
+function blank(){return{tx:[],rules:[],budgets:{},ignored:[],incomes:[],credits:[],oneoffs:[],savings:[],
   settings:{balance:null,balanceDate:null,savingsGoal:0,cardDeferred:true,cardCutoff:28,cardPending:0}}}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 var S=blank();
@@ -265,6 +265,7 @@ function forecast(){
     const byCard=st.cardDeferred&&/(^|\s)(FACTURE )?CARTE\s/.test(up(r.label));
     if(byCard){if(d>cutoff)continue;ev.push({date:end,amount:-r.amount,name:pretty(r.key)+' (carte)',e:(CAT[r.cat]||CAT.autres).e})}
     else ev.push({date:d,amount:-r.amount,name:pretty(r.key),e:(CAT[r.cat]||CAT.autres).e})}
+  for(const o of oneoffsAhead(ref,end))ev.push({date:o.date,amount:o.amount,name:o.name,e:o.amount>0?'💶':'🧾',income:o.amount>0,once:true});
   for(const i of S.incomes){let d=nextDue(i.day,ref);while(d<=end){ev.push({date:d,amount:i.amount,name:i.name,e:'💰',income:true});d=nextDue(i.day,d)}}
   ev.sort((a,b)=>a.date.localeCompare(b.date)||b.amount-a.amount);
   let run=st.balance,min=run,minDate=ref;for(const e of ev){run+=e.amount;e.after=run;if(run<min-0.005){min=run;minDate=e.date}}
@@ -303,6 +304,29 @@ function claudeSummary(){
   const other=S.tx.filter(x=>!isCardBuy(x)&&x.cat!=='carte'&&daysBetween(x.date,t)<=31).slice(0,60);
   if(other.length)L.push('Autres opérations (31 j) : '+other.map(x=>`${x.date.slice(8)}/${x.date.slice(5,7)} ${pretty(keyOf(x.label))} ${x.amount>0?'+':''}${m(x.amount)}`).join(' ; '));
   return L.join('\n')}
+/* Rentrées / dépenses ponctuelles prévues (ex. remboursement d'un proche, achat déjà fait qui passera le 18).
+   Ignorées dès que l'opération réelle de même montant apparaît sur le compte. */
+function oneoffsAhead(ref,end){return(S.oneoffs||[]).filter(o=>o.date>ref&&o.date<=end&&!S.tx.some(t=>Math.abs(t.amount-o.amount)<0.01&&t.date>=(o.from||o.date.slice(0,8)+'01')))}
+/* Reste à rembourser d'un crédit : capital restant dû indiqué sur le relevé, moins les échéances passées depuis
+   (part de capital estimée avec le taux) ; sinon mensualité × échéances restantes. */
+function debtLeft(c,t=todayISO()){
+  if(c.left==null)return c.amount*creditLeft(c,t);
+  let b=c.left,d=nextDue(c.day,c.leftDate||t);const r=(c.rate||0)/100/12;
+  while(d<=t&&b>0){b-=Math.max(0,c.amount-(c.ins||0)-b*r);d=nextDue(c.day,d)}
+  return Math.max(0,Math.round(b*100)/100)}
+function debtsSummary(t=todayISO()){
+  const act=S.credits.filter(c=>creditLeft(c,t)>0&&debtLeft(c,t)>0.5).map(c=>({c,left:debtLeft(c,t)})).sort((a,b)=>b.left-a.left);
+  return{act,total:act.reduce((a,x)=>a+x.left,0),monthly:act.reduce((a,x)=>a+x.c.amount,0),free:act.reduce((m,x)=>x.c.end>m?x.c.end:m,'')}}
+const savingsTotal=()=>(S.savings||[]).reduce((a,x)=>a+(+x.balance||0),0);
+/* Mise à jour envoyée par Claude (dépôt privé mon-budget-sync → notification) : crédits lus sur les relevés, etc. */
+function applyConfig(p){
+  if(p.id&&(S.cfgDone||[]).includes(p.id))return false;
+  if(p.credits)S.credits=p.credits.map(c=>({id:uid(),name:c.name,amount:+c.amount,day:+c.day,end:c.end,kw:c.kw||'',left:c.left??null,leftDate:c.leftDate||null,rate:c.rate||0,ins:c.ins||0,lender:c.lender||'',n0:c.n0||0}));
+  if(p.oneoffs)S.oneoffs=p.oneoffs.map(o=>({id:o.id||uid(),date:o.date,amount:+o.amount,name:o.name,from:o.from||todayISO()}));
+  if(p.savings)S.savings=p.savings.map(x=>({name:x.name,balance:+x.balance,date:x.date||todayISO()}));
+  if(p.incomes)S.incomes=p.incomes.map(i=>({id:uid(),name:i.name,amount:+i.amount,day:+i.day,kw:i.kw||''}));
+  if(p.id)S.cfgDone=[...(S.cfgDone||[]),p.id].slice(-50);
+  return true}
 function creditsSummary(){
   const t=todayISO(),act=S.credits.filter(c=>creditLeft(c,t)>0);
   const monthly=act.reduce((a,c)=>a+c.amount,0),owed=act.reduce((a,c)=>a+c.amount*creditLeft(c,t),0);

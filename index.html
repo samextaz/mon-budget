@@ -149,6 +149,9 @@ main.go-r{animation:slideR .4s var(--ease)}
 .anim .bar i{animation:grow 1s var(--ease) both;animation-delay:.2s}
 .anim .chart i{animation:growY .8s var(--ease) both;animation-delay:calc(var(--i,0)*40ms + .2s)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.kpi{display:flex;flex-direction:column;margin:4px 0 14px}.kpi span{color:var(--muted);font-size:14px}.kpi b{font-size:38px;font-weight:800;letter-spacing:-.5px}.kpi small{color:var(--muted);font-size:12px}
+.card.debt,.card.save{display:flex;flex-direction:column;cursor:pointer}.card.debt span,.card.save span{color:var(--muted);font-size:14px}.card.debt b,.card.save b{font-size:34px;font-weight:800}.card.debt small,.card.save small{color:var(--muted);font-size:12px;margin-top:2px}
+.card.debt{border-color:rgba(248,113,113,.35);background:linear-gradient(135deg,rgba(248,113,113,.14),rgba(255,255,255,.03))}.card.save{border-color:rgba(74,222,128,.3);background:linear-gradient(135deg,rgba(74,222,128,.12),rgba(255,255,255,.03))}
 </style>
 </head>
 <body>
@@ -215,39 +218,50 @@ function emptyState(){return `<div class="card empty"><div class="e">👋</div><
 
 function renderHome(){
   if(!S.tx.length)return `<h1>Mon Budget</h1>`+emptyState();
-  const f=forecast(),s=monthStats(curMonth),alerts=budgetAlerts(todayISO().slice(0,7)),st=S.settings;
+  const f=forecast(),st=S.settings,ds=debtsSummary(),sv=savingsTotal();
   let html=`<div class="top"><h1>Mon Budget</h1><button class="sm" data-action="import">📥 Importer</button></div>`;
-  html+=`<div class="card hero"><h2>Fin du mois</h2>`;
-  if(!f){html+=`<p class="muted">Indique le solde actuel de ton compte${st.cardDeferred?' et l’encours de ta carte':''} pour voir combien il te restera à la fin du mois.</p><button class="full" data-action="balance">Indiquer mon solde</button>`}
+  html+=`<div class="card hero">`;
+  if(!f)html+=`<p class="muted">Indique le solde actuel de ton compte pour voir ta fin de mois.</p><button class="full" data-action="balance">Indiquer mon solde</button>`;
   else{
-    const tot=k=>f.ev.filter(k).reduce((a,e)=>a+e.amount,0);
-    html+=`<div class="duo"><div><span>Solde actuel</span><b class="num">${cnt(st.balance)}</b><span>au ${fmtShort(f.ref)}</span></div>
-      <div><span>Solde prévu</span><b class="num ${f.projected<0?'neg':'pos'}">${cnt(f.projected)}</b><span>au ${fmtShort(f.end)}</span></div></div>`;
-    if(f.projected>=0)html+=`<div class="big">${cnt(f.perDay,true)}<span class="muted" style="font-size:18px;font-weight:500"> / jour</span></div>
-      <p class="muted small" style="margin:4px 0 10px">à dépenser au maximum jusqu’au ${fmtShort(f.end)} (${f.days} jour${f.days>1?'s':''}) pour finir le mois sans être à découvert${f.savingsLeft?', épargne comprise':''}.</p>`;
-    else html+=`<div class="alert">🚨<span><b>Il manque ${money(-f.projected)}</b> pour finir le mois, même sans aucune autre dépense. Évite toute dépense non indispensable et regarde dans Charges ce qui peut être réduit.</span></div>`;
-    if(f.min<0&&f.projected>=0)html+=`<div class="alert">⚠️<span>Attention : ton compte passerait à <b class="neg">${money(f.min)}</b> le ${fmtShort(f.minDate)}, avant l’arrivée d’un salaire. Garde de la marge d’ici là.</span></div>`;
-    html+=`<div class="row small" style="margin-top:6px"><span>Salaires encore attendus</span><span class="num pos">+ ${money(tot(e=>e.income))}</span></div>
-      <div class="row small"><span>Crédits & paiements en plusieurs fois</span><span class="num">− ${money(-tot(e=>e.credit))}</span></div>
-      ${st.cardDeferred?`<div class="row small"><span>Débit carte différée (encours${st.cardAuto?' BNP':''}) <span class="small" data-action="filterCat" data-cat="_card" style="color:var(--accent2);cursor:pointer">voir</span></span><span class="num">− ${money(cardDueThisMonth())}</span></div>`:''}
-      <div class="row small"><span>Loyer, factures & abonnements</span><span class="num">− ${money(-tot(e=>!e.income&&!e.credit&&!e.name.startsWith('Débit carte')))}</span></div>
-      ${f.savingsLeft?`<div class="row small"><span>Épargne encore à mettre de côté</span><span class="num">− ${money(f.savingsLeft)}</span></div>`:''}
-      <details><summary class="small">Voir le détail jour par jour (${f.ev.length})</summary>${f.ev.map(e=>`<div class="row small"><span>${fmtShort(e.date)} · ${e.e} ${h(e.name)}</span><span class="num ${e.amount>0?'pos':''}">${e.amount>0?'+':''}${money(e.amount)}<br><span class="muted ${e.after<0?'neg':''}">→ ${money(e.after)}</span></span></div>`).join('')||'<p class="muted small">Rien de prévu.</p>'}</details>
-      <button class="link" data-action="balance">Mettre à jour mon solde${st.cardDeferred?' et ma carte':''}</button>`;
-    if(st.balanceDate&&daysBetween(st.balanceDate,todayISO())>3)html+=`<div class="alert">⏱️<span>Ton solde date du ${fmtShort(st.balanceDate)}. Mets-le à jour pour une prévision juste.</span></div>`;
-    if(!S.incomes.length||(!S.credits.length&&detectCredits().length))html+=`<div class="alert">💡<span>${!S.incomes.length?'Ajoute tes salaires':'Des crédits ont été repérés'} dans l’onglet <b>Charges</b> pour une prévision complète.</span></div>`}
+    html+=`<div class="kpi"><span>Solde actuel</span><b class="num">${cnt(st.balance)}</b><small>au ${fmtShort(f.ref)}</small></div>
+      <div class="kpi"><span>Solde prévu fin de mois</span><b class="num ${f.projected<0?'neg':'pos'}">${cnt(f.projected)}</b><small>au ${fmtShort(f.end)}, après carte, crédits, prélèvements et salaires prévus</small></div>`;
+    if(f.projected>=0)html+=`<p class="muted small">Soit <b>${money(f.perDay,true)} / jour</b> au maximum jusqu’au ${fmtShort(f.end)}.</p>`;
+    if(f.min<0&&f.projected>=0)html+=`<div class="alert">⚠️<span>Découvert possible le ${fmtShort(f.minDate)} : <b class="neg">${money(f.min)}</b>.</span></div>`;
+    html+=`<button class="ghost full" data-action="detail">Voir le détail</button>`}
   html+=`</div>`;
-  if(alerts.length){html+=`<div class="card"><h2>Alertes budget</h2>`+alerts.map(a=>`<div class="alert">${a.over?'🚨':'⚠️'}<span><b>${a.c.n}</b> : ${money(a.sp,true)} dépensés sur ${money(a.b,true)}${a.over?` — dépassé de ${money(a.sp-a.b,true)}`:` (${Math.round(a.sp/a.b*100)} %)`}</span></div>`).join('')+`</div>`}
-  html+=`<div class="card"><div class="monthnav"><button data-action="prevMonth" aria-label="Mois précédent">‹</button><b>${fmtMonth(curMonth)}</b><button data-action="nextMonth" aria-label="Mois suivant">›</button></div>
-    <div class="stats"><div class="stat"><span>Rentré</span><b class="pos">${money(s.income,true)}</b></div><div class="stat"><span>Dépensé</span><b>${money(s.spent,true)}</b></div><div class="stat"><span>Mis de côté</span><b>${money(s.saved,true)}</b></div></div>`;
-  const cats=SPEND_CATS.filter(c=>(s.by[c.id]||0)>0.005||S.budgets[c.id]).sort((a,b)=>(s.by[b.id]||0)-(s.by[a.id]||0));
-  const max=Math.max(1,...cats.map(c=>Math.max(s.by[c.id]||0,S.budgets[c.id]||0)));
-  if(!cats.length)html+=`<p class="muted">Aucune dépense ce mois-ci.</p>`;
-  html+=cats.map(c=>{const sp=s.by[c.id]||0,b=S.budgets[c.id];const ratio=b?sp/b:0;
-    return `<div class="cat" data-action="filterCat" data-cat="${c.id}"><div class="head"><span class="lab"><span class="em mini" style="--c:${c.c}">${c.e}</span>${c.n}</span><span class="num"><b>${money(sp,true)}</b>${b?`<span class="muted small"> / ${money(b,true)}</span>`:''}</span></div>
-    <div class="bar"><i class="${barCls(ratio)}" style="width:${Math.min(100,b?ratio*100:sp/max*100)}%"></i></div></div>`}).join('');
-  html+=`</div>`;
+  if(ds.act.length)html+=`<div class="card debt" data-action="tab" data-tab="subs"><span>Mes dettes</span><b class="num neg">${cnt(ds.total)}</b>
+    <small>${money(ds.monthly)} par mois · ${ds.act.length} crédit${ds.act.length>1?'s':''} · libre en ${fmtMonth(ds.free)}</small></div>`;
+  html+=`<div class="card save" data-action="savings"><span>Mon épargne</span><b class="num pos">${cnt(sv)}</b>
+    <small>${(S.savings||[]).length?S.savings.map(x=>`${h(x.name)} ${money(x.balance)}`).join(' · '):'Touche pour indiquer ton livret'}</small></div>`;
   return html}
+
+/* Détail de la fin de mois et dépenses du mois (anciennement sur l'accueil). */
+function detailSheet(){
+  const f=forecast(),st=S.settings,s=monthStats(curMonth),alerts=budgetAlerts(todayISO().slice(0,7));
+  let html=`<h2>Fin du mois</h2>`;
+  if(f){const tot=k=>f.ev.filter(k).reduce((a,e)=>a+e.amount,0);
+    html+=`<div class="row small"><span>Solde actuel</span><span class="num">${money(st.balance)}</span></div>
+      <div class="row small"><span>Salaires et rentrées attendus</span><span class="num pos">+ ${money(tot(e=>e.income))}</span></div>
+      ${st.cardDeferred?`<div class="row small"><span>Carte différée BNP (encours) <span class="small" data-action="filterCat" data-cat="_card" style="color:var(--accent2);cursor:pointer">voir</span></span><span class="num">− ${money(cardDueThisMonth())}</span></div>`:''}
+      <div class="row small"><span>Crédits</span><span class="num">− ${money(Math.abs(tot(e=>e.credit)))}</span></div>
+      <div class="row small"><span>Dépenses ponctuelles prévues</span><span class="num">− ${money(Math.abs(tot(e=>e.once&&e.amount<0)))}</span></div>
+      <div class="row small"><span>Loyer, factures & abonnements</span><span class="num">− ${money(Math.abs(tot(e=>!e.income&&!e.credit&&!e.once&&!e.name.startsWith('Débit carte'))))}</span></div>
+      ${f.savingsLeft?`<div class="row small"><span>Épargne à mettre de côté</span><span class="num">− ${money(f.savingsLeft)}</span></div>`:''}
+      <div class="row"><b>Solde prévu</b><b class="num ${f.projected<0?'neg':'pos'}">${money(f.projected)}</b></div>
+      <details><summary class="small">Jour par jour (${f.ev.length})</summary>${f.ev.map(e=>`<div class="row small"><span>${fmtShort(e.date)} · ${e.e} ${h(e.name)}</span><span class="num ${e.amount>0?'pos':''}">${e.amount>0?'+':''}${money(e.amount)}<br><span class="muted ${e.after<0?'neg':''}">→ ${money(e.after)}</span></span></div>`).join('')||'<p class="muted small">Rien de prévu.</p>'}</details>
+      <p><button class="link" data-action="balance">Corriger mon solde</button></p>`}
+  if(alerts.length)html+=`<h2>Alertes budget</h2>`+alerts.map(a=>`<div class="alert">${a.over?'🚨':'⚠️'}<span><b>${a.c.n}</b> : ${money(a.sp,true)} / ${money(a.b,true)}</span></div>`).join('');
+  html+=`<h2>Dépenses de ${fmtMonth(curMonth)}</h2><div class="stats"><div class="stat"><span>Rentré</span><b class="pos">${money(s.income,true)}</b></div><div class="stat"><span>Dépensé</span><b>${money(s.spent,true)}</b></div><div class="stat"><span>Mis de côté</span><b>${money(s.saved,true)}</b></div></div>`;
+  const cats=SPEND_CATS.filter(c=>(s.by[c.id]||0)>0.005).sort((a,b)=>(s.by[b.id]||0)-(s.by[a.id]||0)),max=Math.max(1,...cats.map(c=>s.by[c.id]||0));
+  html+=cats.map(c=>`<div class="cat" data-action="filterCat" data-cat="${c.id}"><div class="head"><span class="lab"><span class="em mini" style="--c:${c.c}">${c.e}</span>${c.n}</span><span class="num"><b>${money(s.by[c.id],true)}</b></span></div><div class="bar"><i style="width:${(s.by[c.id]||0)/max*100}%"></i></div></div>`).join('');
+  html+=`<p><button class="ghost full" data-action="close">Fermer</button></p>`;
+  openSheet(html)}
+function savingsSheet(){
+  const L=(S.savings&&S.savings.length?S.savings:[{name:'Livret A',balance:''}]);
+  openSheet(`<h2>Mon épargne</h2><p class="muted small" style="margin-top:0">Indique le solde de chaque livret (tu le vois dans l’appli BNP).</p>
+    <div id="svl">${L.map((x,i)=>`<div class="row"><input type="text" class="svn" value="${h(x.name)}" style="flex:1;margin-right:8px"><input type="text" inputmode="decimal" class="svb" value="${x.balance===''?'':String(x.balance).replace('.',',')}" placeholder="0" style="width:110px"></div>`).join('')}</div>
+    <p><button class="link" data-action="addSaving">+ Ajouter un livret</button></p>
+    <button class="full" data-action="saveSavings">Enregistrer</button><p><button class="ghost full" data-action="close">Annuler</button></p>`)}
 
 function txRow(x){const c=CAT[x.cat]||CAT.autres;return `<div class="tx" data-action="editTx" data-id="${x.id}"><div class="em" style="--c:${c.c}">${c.e}</div>
   <div class="mid"><b>${h(pretty(keyOf(x.label)))}</b><span class="muted small">${c.n}</span></div><b class="num ${x.amount>0?'pos':''}">${x.amount>0?'+':''}${money(x.amount)}</b></div>`}
@@ -331,7 +345,7 @@ function renderSettings(){
   <div class="card"><h2>Sauvegarde</h2><p class="muted small" style="margin-top:0">Tes données sont uniquement sur ce téléphone. Fais une sauvegarde de temps en temps (dans Fichiers / iCloud Drive) pour ne rien perdre.</p>
    <button class="ghost full" data-action="export">💾 Exporter une sauvegarde</button><p><button class="ghost full" data-action="restore">Restaurer une sauvegarde</button></p></div>
   <div class="card"><h2>Données</h2><button class="danger full" data-action="wipe">Tout effacer</button></div>
-  <p class="muted small" style="text-align:center">Mon Budget · version 10 · fonctionne hors ligne · aucune donnée envoyée</p>`}
+  <p class="muted small" style="text-align:center">Mon Budget · version 11 · fonctionne hors ligne · aucune donnée envoyée</p>`}
 
 /* Montant qui défile de 0 à sa valeur quand l'écran apparaît */
 const cnt=(v,round)=>`<span data-count="${v}"${round?' data-round="1"':''}>${money(v,round)}</span>`;
@@ -460,7 +474,13 @@ document.addEventListener('click',e=>{
   else if(act==='delIncome'){S.incomes=S.incomes.filter(i=>i.id!==a.dataset.id);save();closeSheet();render()}
   else if(act==='prevMonth'){curMonth=addMonths(curMonth+'-01',-1).slice(0,7);render()}
   else if(act==='nextMonth'){curMonth=addMonths(curMonth+'-01',1).slice(0,7);render()}
-  else if(act==='filterCat'){txCat=a.dataset.cat;txQuery='';tab='tx';render();scrollTo(0,0)}
+  else if(act==='detail')detailSheet();
+  else if(act==='savings')savingsSheet();
+  else if(act==='addSaving'){$('#svl').insertAdjacentHTML('beforeend',`<div class="row"><input type="text" class="svn" placeholder="Nom du livret" style="flex:1;margin-right:8px"><input type="text" inputmode="decimal" class="svb" placeholder="0" style="width:110px"></div>`)}
+  else if(act==='saveSavings'){const n=[...document.querySelectorAll('.svn')],b=[...document.querySelectorAll('.svb')];
+    S.savings=n.map((el,i)=>({name:el.value.trim(),balance:b[i].value.trim()?parseAmount(b[i].value):0,date:todayISO()})).filter(x=>x.name&&!isNaN(x.balance));save();closeSheet();render();toast('Épargne enregistrée')}
+  else if(act==='tab'){tab=a.dataset.tab;render();scrollTo(0,0)}
+  else if(act==='filterCat'){closeSheet();txCat=a.dataset.cat;txQuery='';tab='tx';render();scrollTo(0,0)}
   else if(act==='more'){txLimit+=300;render()}
   else if(act==='editTx')editSheet(a.dataset.id);
   else if(act==='setCat'){const x=S.tx.find(t=>t.id===a.dataset.id);const cat=a.dataset.cat;if(!x)return;
